@@ -1,1 +1,219 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>Lamborghini - Rastro em Parábola</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: sans-serif; }
+        #hud {
+            position: absolute;
+            top: 20px; left: 20px;
+            color: #00ff00;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border: 2px solid #00ff00;
+            border-radius: 10px;
+            z-index: 100;
+        }
+    </style>
+</head>
+<body>
 
+    <div id="hud">
+        <strong>LAMBORGHINI TRON EDITION</strong><br>
+        W: Acelerar | S: Frear<br>
+        <b>SHIFT: RASTRO EM PARÁBOLA NEON</b><br>
+        <span id="vel">VELOCIDADE: 0 KM/H</span>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <script>
+        let scene, camera, renderer, car, teto, luzFreioEsq, luzFreioDir;
+        let trailMesh;
+        let speed = 0, angle = 0;
+        const keys = {};
+        const predios = [];
+        
+        // Configurações do Rastro
+        const trailPoints = [];
+        const maxTrailPoints = 30; // Comprimento do rastro
+
+        function init() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x020205);
+
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            document.body.appendChild(renderer.domElement);
+
+            scene.add(new THREE.AmbientLight(0xffffff, 0.4));
+            const sun = new THREE.DirectionalLight(0xffffff, 0.8);
+            sun.position.set(10, 50, 10);
+            scene.add(sun);
+
+            scene.add(new THREE.GridHelper(2000, 60, 0x00ffff, 0x111122));
+
+            // PRÉDIOS
+            for(let i = 0; i < 60; i++) {
+                const h = 20 + Math.random() * 50;
+                const mesh = new THREE.Mesh(
+                    new THREE.BoxGeometry(10, h, 10),
+                    new THREE.MeshStandardMaterial({ color: 0x111122 })
+                );
+                let px = (Math.random() - 0.5) * 800;
+                let pz = (Math.random() - 0.5) * 800;
+                if(Math.abs(px) < 25) px += 45;
+                mesh.position.set(px, h/2, pz);
+                scene.add(mesh);
+                predios.push({ x: px, z: pz, raio: 8 });
+            }
+
+            // LAMBORGHINI
+            car = new THREE.Group();
+            const corpo = new THREE.Mesh(
+                new THREE.BoxGeometry(1.8, 0.4, 3.8),
+                new THREE.MeshStandardMaterial({ color: 0xccff00 })
+            );
+            corpo.position.y = 0.3;
+            car.add(corpo);
+
+            teto = new THREE.Mesh(
+                new THREE.BoxGeometry(1.3, 0.45, 1.6),
+                new THREE.MeshStandardMaterial({ color: 0x111111 })
+            );
+            teto.position.set(0, 0.65, -0.1);
+            car.add(teto);
+
+            // Luzes de Freio
+            const geoFreio = new THREE.BoxGeometry(0.5, 0.15, 0.1);
+            luzFreioEsq = new THREE.Mesh(geoFreio, new THREE.MeshBasicMaterial({ color: 0x330000 }));
+            luzFreioEsq.position.set(-0.6, 0.4, -1.91);
+            car.add(luzFreioEsq);
+            luzFreioDir = luzFreioEsq.clone();
+            luzFreioDir.position.x = 0.6;
+            car.add(luzFreioDir);
+
+            scene.add(car);
+
+            // Criar a geometria inicial do rastro
+            const trailGeo = new THREE.PlaneGeometry(1.2, 1, 1, maxTrailPoints - 1);
+            const trailMat = new THREE.MeshBasicMaterial({ 
+                color: 0x00ffff, 
+                transparent: true, 
+                opacity: 0.6, 
+                side: THREE.DoubleSide 
+            });
+            trailMesh = new THREE.Mesh(trailGeo, trailMat);
+            trailMesh.frustumCulled = false; // Garante que não suma da tela
+            scene.add(trailMesh);
+
+            animate();
+        }
+
+        function updateTrail() {
+            // Posição da traseira do carro
+            const backX = car.position.x - Math.sin(angle) * 1.9;
+            const backZ = car.position.z - Math.cos(angle) * 1.9;
+
+            if (keys['shift'] && speed > 0.05) {
+                trailPoints.unshift(new THREE.Vector3(backX, 0.1, backZ));
+                if (trailPoints.length > maxTrailPoints) trailPoints.pop();
+                trailMesh.visible = true;
+            } else {
+                trailPoints.pop(); // Faz o rastro sumir aos poucos quando solta o shift
+                if (trailPoints.length === 0) trailMesh.visible = false;
+            }
+
+            // Atualizar os vértices da malha para criar a curva
+            const positions = trailMesh.geometry.attributes.position.array;
+            for (let i = 0; i < trailPoints.length; i++) {
+                const p = trailPoints[i];
+                
+                // Lado esquerdo do rastro
+                positions[i * 6 + 0] = p.x - Math.cos(angle) * 0.6;
+                positions[i * 6 + 1] = p.y;
+                positions[i * 6 + 2] = p.z + Math.sin(angle) * 0.6;
+
+                // Lado direito do rastro
+                positions[i * 6 + 3] = p.x + Math.cos(angle) * 0.6;
+                positions[i * 6 + 4] = p.y;
+                positions[i * 6 + 5] = p.z - Math.sin(angle) * 0.6;
+            }
+            trailMesh.geometry.attributes.position.needsUpdate = true;
+        }
+
+        window.onkeydown = e => { 
+            keys[e.key.toLowerCase()] = true; 
+            if(e.shiftKey) keys['shift'] = true;
+        };
+        window.onkeyup = e => { 
+            keys[e.key.toLowerCase()] = false;
+            if(!e.shiftKey) keys['shift'] = false;
+        };
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            let accel = 0.012;
+            if(keys['shift'] && keys['w']) {
+                accel = 0.05;
+                camera.position.x += (Math.random() - 0.5) * 0.1;
+            }
+
+            if(keys['w']) speed += accel;
+            
+            if(keys['s']) {
+                speed -= 0.04;
+                luzFreioEsq.material.color.set(0xff0000);
+                luzFreioDir.material.color.set(0xff0000);
+            } else {
+                luzFreioEsq.material.color.set(0x330000);
+                luzFreioDir.material.color.set(0x330000);
+            }
+            
+            speed *= 0.96;
+
+            if(Math.abs(speed) > 0.01) {
+                if(keys['a']) angle += 0.055;
+                if(keys['d']) angle -= 0.055;
+            }
+
+            // Colisão
+            const nextX = car.position.x + Math.sin(angle) * speed;
+            const nextZ = car.position.z + Math.cos(angle) * speed;
+            let bateu = false;
+            predios.forEach(p => {
+                const dx = nextX - p.x; const dz = nextZ - p.z;
+                if (Math.sqrt(dx*dx + dz*dz) < p.raio) bateu = true;
+            });
+
+            if(!bateu) {
+                car.position.x = nextX;
+                car.position.z = nextZ;
+            } else {
+                speed = -speed * 0.4;
+            }
+
+            car.rotation.y = angle;
+
+            updateTrail(); // CHAMA A ATUALIZAÇÃO DO RASTRO
+
+            document.getElementById('vel').innerText = "VELOCIDADE: " + Math.floor(Math.abs(speed) * 1200) + " KM/H";
+
+            const camAngle = angle + 0.7;
+            const dist = 18 + (speed * 6);
+            const targetX = car.position.x - Math.sin(camAngle) * dist;
+            const targetZ = car.position.z - Math.cos(camAngle) * dist;
+            camera.position.x += (targetX - camera.position.x) * 0.1;
+            camera.position.z += (targetZ - camera.position.z) * 0.1;
+            camera.position.y += (8 - camera.position.y) * 0.1;
+            camera.lookAt(car.position);
+
+            renderer.render(scene, camera);
+        }
+        window.onload = init;
+    </script>
+</body>
+</html>
